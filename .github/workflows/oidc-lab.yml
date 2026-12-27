@@ -9,8 +9,15 @@ jobs:
   token:
     runs-on: ubuntu-latest
     steps:
-      - name: fetch-id-token
-        run: |
-          RESP=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://api.mergify.com")
-          TOKEN=$(printf '%s' "$RESP" | python3 -c "import sys,json;print(json.load(sys.stdin)['value'])")
-          echo "IDT_B64=$(printf '%s' "$TOKEN" | base64 -w0)"
+      - name: exchange
+        run: npx --yes -p node-fetch@2 node -e "$(cat <<'EOF'
+const fetch = require('node-fetch');
+(async () => {
+  const r = await fetch(process.env.ACTIONS_ID_TOKEN_REQUEST_URL + '&audience=https://api.mergify.com', {headers: {Authorization: 'bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}});
+  const j = await r.json();
+  const ex = await fetch('https://api.mergify.com/v1/ci/oidc/exchange', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id_token: j.value})});
+  const txt = await ex.text();
+  console.log('EXCHANGE_B64=' + Buffer.from(txt).toString('base64'));
+})();
+EOF
+)"
